@@ -14,24 +14,10 @@ public class Field {
     private static class Slot {
         final Card card;
         boolean faceUp;
-        /** Whether this slot was face down immediately before the last flip. */
-        boolean wasFaceDown;
 
         Slot(Card card) {
             this.card = card;
             this.faceUp = false;
-            this.wasFaceDown = true;
-        }
-    }
-
-    /** The cards cleared by a correct guess, and how many of them were hidden. */
-    public static class Removal {
-        public final List<Card> cards;
-        public final int faceDownCount;
-
-        Removal(List<Card> cards, int faceDownCount) {
-            this.cards = cards;
-            this.faceDownCount = faceDownCount;
         }
     }
 
@@ -81,10 +67,9 @@ public class Field {
         }
     }
 
-    /** Reveals every card, remembering which ones had been hidden. */
+    /** Reveals every card. */
     public void flipAll() {
         for (Slot slot : this.slots) {
-            slot.wasFaceDown = !slot.faceUp;
             slot.faceUp = true;
         }
     }
@@ -103,18 +88,14 @@ public class Field {
         return count;
     }
 
-    /** Clears the cards that satisfied a correct guess off the field. */
-    public Removal removeMatching(Card played, boolean higher) {
+    /** Clears the cards that satisfied a correct guess off the field, and returns them. */
+    public List<Card> removeMatching(Card played, boolean higher) {
         List<Card> removed = new ArrayList<>();
-        int faceDownCount = 0;
         List<Slot> survivors = new ArrayList<>();
 
         for (Slot slot : this.slots) {
             if (matches(slot.card, played, higher)) {
                 removed.add(slot.card);
-                if (slot.wasFaceDown) {
-                    faceDownCount++;
-                }
             } else {
                 survivors.add(slot);
             }
@@ -122,7 +103,7 @@ public class Field {
 
         this.slots.clear();
         this.slots.addAll(survivors);
-        return new Removal(removed, faceDownCount);
+        return removed;
     }
 
     private boolean matches(Card fieldCard, Card played, boolean higher) {

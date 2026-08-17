@@ -4,6 +4,8 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Toolkit;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import javax.swing.UIManager;
@@ -57,6 +60,7 @@ public class FivesFrame extends JFrame {
     private final CardView playedView = new CardView();
 
     private final JLabel statusLabel = new JLabel();
+    private final JButton discardButton = new JButton("View discard");
     private final JLabel promptLabel = new JLabel();
     private final JButton higherButton = new JButton("Higher");
     private final JButton lowerButton = new JButton("Lower");
@@ -87,13 +91,24 @@ public class FivesFrame extends JFrame {
     private JMenuBar buildMenuBar() {
         JMenuBar bar = new JMenuBar();
         JMenu gameMenu = new JMenu("Game");
+        // Ctrl+N on Windows and Linux, Cmd+N on a Mac.
+        int shortcut = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+
         JMenuItem newItem = new JMenuItem("New game");
-        newItem.addActionListener(e -> newGame());
+        newItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcut));
+        newItem.addActionListener(e -> confirmNewGame());
+
+        JMenuItem discardItem = new JMenuItem("View discard pile");
+        discardItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, shortcut));
+        discardItem.addActionListener(e -> showDiscard());
+
         JMenuItem rulesItem = new JMenuItem("How to play");
         rulesItem.addActionListener(e -> showRules());
         JMenuItem quitItem = new JMenuItem("Quit");
+        quitItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcut));
         quitItem.addActionListener(e -> dispose());
         gameMenu.add(newItem);
+        gameMenu.add(discardItem);
         gameMenu.add(rulesItem);
         gameMenu.addSeparator();
         gameMenu.add(quitItem);
@@ -109,8 +124,13 @@ public class FivesFrame extends JFrame {
 
         statusLabel.setForeground(TEXT);
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD, 14f));
-        statusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        table.add(statusLabel);
+        JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        statusRow.setOpaque(false);
+        statusRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        statusRow.add(statusLabel);
+        discardButton.addActionListener(e -> showDiscard());
+        statusRow.add(discardButton);
+        table.add(statusRow);
         table.add(Box.createVerticalStrut(10));
 
         table.add(sectionLabel("FIELD"));
@@ -202,6 +222,26 @@ public class FivesFrame extends JFrame {
     // ------------------------------------------------------------------
     // Game flow
     // ------------------------------------------------------------------
+
+    /**
+     * Deals a new game, checking first if one is already under way. The reveal
+     * countdown is deliberately left running while the prompt is up, so this
+     * cannot be used to freeze a flipped field and study it.
+     */
+    private void confirmNewGame() {
+        boolean underway = engine != null
+                && engine.getStatus() == GameEngine.Status.PLAYING
+                && engine.getDiscardCount() > 0;
+        if (underway) {
+            int choice = JOptionPane.showConfirmDialog(this,
+                    "Abandon this game and deal a new one?", "New game",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+            if (choice != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        newGame();
+    }
 
     private void newGame() {
         stopRevealCountdown();
@@ -321,20 +361,58 @@ public class FivesFrame extends JFrame {
         }
     }
 
+    /**
+     * Lays the discard pile out face up, sorted by rank. In the physical game
+     * you could always flick back through the pile, so this is bookkeeping the
+     * player is entitled to rather than an advantage.
+     */
+    private void showDiscard() {
+        List<Card> discarded = engine.getDiscardSorted();
+        JPanel grid = new JPanel(new java.awt.GridLayout(0, 9, 6, 6));
+        grid.setBackground(FELT);
+        grid.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        if (discarded.isEmpty()) {
+            JLabel empty = new JLabel("Nothing has been discarded yet.");
+            empty.setForeground(TEXT);
+            JPanel wrapper = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 30));
+            wrapper.setBackground(FELT);
+            wrapper.add(empty);
+            JOptionPane.showMessageDialog(this, wrapper, "Discard pile",
+                    JOptionPane.PLAIN_MESSAGE);
+            return;
+        }
+
+        for (Card card : discarded) {
+            CardView view = new CardView();
+            view.showCard(card);
+            grid.add(view);
+        }
+
+        JScrollPane pane = new JScrollPane(grid);
+        pane.getVerticalScrollBar().setUnitIncrement(16);
+        pane.setPreferredSize(new Dimension(
+                Math.min(9, discarded.size()) * (CardView.WIDTH + 6) + 40,
+                Math.min(4, (discarded.size() + 8) / 9) * (CardView.HEIGHT + 6) + 40));
+        JOptionPane.showMessageDialog(this, pane,
+                "Discard pile - " + discarded.size() + " card"
+                        + (discarded.size() == 1 ? "" : "s"),
+                JOptionPane.PLAIN_MESSAGE);
+    }
+
     private void showRules() {
         JOptionPane.showMessageDialog(this,
                 "Play a card from your hand, then guess how many of the five field\n"
               + "cards are higher (or lower) than it. Cards of equal rank count as\n"
               + "neither.\n\n"
-              + "Guess exactly right and those cards are cleared, and one card is\n"
-              + "milled off the deck for each one.\n"
+              + "Guess exactly right and those cards are cleared, and "
+              + GameEngine.MILL_PER_CORRECT_GUESS + " more card\n"
+              + "is milled off the top of the deck.\n"
               + "Guess wrong and the card you played is discarded, and a card moves\n"
               + "from your life pile into your hand.\n\n"
-              + "Clear the whole field with a single guess and you take the top card\n"
-              + "of the deck into your life pile, up to a maximum of "
-              + GameEngine.LIFE_CAP + ". Sweep\n"
-              + "while your life pile is already full and you mill an extra card\n"
-              + "instead.\n\n"
+              + "Clear the whole field with a single guess and one further card is\n"
+              + "milled on top of that.\n\n"
+              + "Your life pile never grows back, so all five have to last.\n\n"
               + "The field is hidden again at the end of every turn.\n\n"
               + "Win by emptying the deck and your hand. Lose if your life pile runs out.",
                 "How to play", JOptionPane.INFORMATION_MESSAGE);
@@ -347,7 +425,7 @@ public class FivesFrame extends JFrame {
     private void refresh() {
         statusLabel.setText(String.format(
                 "Life  %d / %d          Deck  %d          Discard  %d",
-                engine.getLifeCount(), GameEngine.LIFE_CAP,
+                engine.getLifeCount(), GameEngine.START_LIFE,
                 engine.getDeckCount(), engine.getDiscardCount()));
 
         renderField();

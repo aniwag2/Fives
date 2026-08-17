@@ -1,5 +1,6 @@
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -41,6 +42,18 @@ public class Deck {
 
     public int discardSize() {
         return this.discard.size();
+    }
+
+    /** The discard pile in the order cards were thrown, oldest first. */
+    public List<Card> getDiscard() {
+        return Collections.unmodifiableList(this.discard);
+    }
+
+    /** The discard pile sorted by rank then suit, for scanning what is gone. */
+    public List<Card> getDiscardSorted() {
+        List<Card> sorted = new ArrayList<>(this.discard);
+        sorted.sort(Comparator.comparingInt(Card::getRank).thenComparing(Card::getSuit));
+        return sorted;
     }
 
     /** Removes and returns the top card, or null if the deck is exhausted. */

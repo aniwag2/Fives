@@ -14,8 +14,12 @@ public class GameEngine {
 
     public static final int START_LIFE = 5;
     public static final int START_HAND = 5;
-    /** The life pile is a buffer, not a growing resource - the bonus cannot push past this. */
-    public static final int LIFE_CAP = 5;
+    /**
+     * Cards burned off the deck for a correct guess, regardless of how many were
+     * cleared. This is the main difficulty dial: milling is how the deck empties,
+     * and emptying the deck is how you win, so a bigger number is an easier game.
+     */
+    public static final int MILL_PER_CORRECT_GUESS = 2;
 
     public enum Status { PLAYING, WON, LOST }
 
@@ -31,13 +35,12 @@ public class GameEngine {
         /** The subset of {@link #revealed} that the correct guess cleared away. */
         public final List<Card> cleared;
         public final int milled;
-        public final boolean gainedLife;
         public final Card lifeLost;
         public final String log;
 
         TurnResult(Card played, boolean higher, int guess, int actual, boolean correct,
                    List<Card> revealed, List<Card> cleared, int milled,
-                   boolean gainedLife, Card lifeLost, String log) {
+                   Card lifeLost, String log) {
             this.played = played;
             this.higher = higher;
             this.guess = guess;
@@ -46,7 +49,6 @@ public class GameEngine {
             this.revealed = Collections.unmodifiableList(revealed);
             this.cleared = Collections.unmodifiableList(cleared);
             this.milled = milled;
-            this.gainedLife = gainedLife;
             this.lifeLost = lifeLost;
             this.log = log;
         }
@@ -97,6 +99,11 @@ public class GameEngine {
         return this.deck.discardSize();
     }
 
+    /** The discard pile, sorted by rank, for the player to review. */
+    public List<Card> getDiscardSorted() {
+        return this.deck.getDiscardSorted();
+    }
+
     // ------------------------------------------------------------------
     // Turn flow
     // ------------------------------------------------------------------
@@ -137,7 +144,7 @@ public class GameEngine {
             this.deck.discard(played);
             log.append("The field is empty - ").append(played).append(" goes to the discard pile.");
             return new TurnResult(played, higher, guess, 0, true,
-                    new ArrayList<>(), new ArrayList<>(), 0, false, null, log.toString());
+                    new ArrayList<>(), new ArrayList<>(), 0, null, log.toString());
         }
 
         this.field.flipAll();
@@ -147,41 +154,28 @@ public class GameEngine {
         boolean correct = actual == guess;
         List<Card> cleared = new ArrayList<>();
         int milled = 0;
-        boolean gainedLife = false;
         Card lifeLost = null;
 
         if (correct) {
-            Field.Removal removal = this.field.removeMatching(played, higher);
-            cleared = removal.cards;
+            cleared = this.field.removeMatching(played, higher);
             this.deck.discardAll(cleared);
             this.deck.discard(played);
             log.append("Correct - ").append(describe(actual, higher))
                .append(". Cleared ").append(cleared).append(".\n");
 
-            if (removal.faceDownCount > 0) {
-                milled = this.deck.mill(removal.faceDownCount);
+            milled = this.deck.mill(MILL_PER_CORRECT_GUESS);
+            if (milled > 0) {
                 log.append("Milled ").append(milled).append(" card(s) from the deck.\n");
             }
 
             // Sweeping the field - clearing every card with one guess - is the
-            // hardest play available, so it is what pays a life back.
-            boolean swept = this.field.isEmpty();
-            if (swept && getLifeCount() >= LIFE_CAP) {
-                // Nothing to heal, so the reward is progress instead: a sweep is
-                // never wasted.
+            // hardest play available, so it burns an extra card off the deck.
+            if (this.field.isEmpty()) {
                 int extra = this.deck.mill(1);
                 milled += extra;
                 log.append(extra > 0
-                        ? "Swept the field at full life - milled an extra card.\n"
+                        ? "Swept the field - milled an extra card.\n"
                         : "Swept the field, but the deck is empty.\n");
-            } else if (swept) {
-                Card bonus = this.deck.draw();
-                if (bonus != null) {
-                    this.life.add(bonus);
-                    gainedLife = true;
-                    log.append("Swept the field - you gain a life! (")
-                       .append(getLifeCount()).append(" now)\n");
-                }
             }
 
             this.field.refill(this.deck);
@@ -204,7 +198,7 @@ public class GameEngine {
         }
 
         return new TurnResult(played, higher, guess, actual, correct,
-                revealed, cleared, milled, gainedLife, lifeLost, log.toString().trim());
+                revealed, cleared, milled, lifeLost, log.toString().trim());
     }
 
     public static String direction(boolean higher) {

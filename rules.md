@@ -9,9 +9,9 @@
 - Place one card from the hand down face up under the field.
 - Guess how many cards on the field are either higher or lower than the card played. Example: "3 higher".
 - Flip all the cards on the field over.
-- If the guess was exactly correct, place all cards that fall under the correct guess in the discard pile along with the played card and mill that amount of cards from the top of the deck into the discard pile.
+- If the guess was exactly correct, place all cards that fall under the correct guess in the discard pile along with the played card and mill two cards from the top of the deck into the discard pile.
 - If the guess was wrong, place the played card in the discard pile, and take a card from the life pile into the hand.
-- If your guess was exactly correct and cleared all 5 cards off the field, you may add a card from the top of the deck to the life pile or mill one extra card if the life pile is at its maximum.
+- If your guess was exactly correct and cleared all 5 cards off the field, you may mill one extra card from the top of the deck into the discard pile.
 - Place as many cards face down on the field as needed to fill the field to 5 cards and flip all revealed cards face down.
 ## Win and loss conditions
 - You win if there are 0 cards left in the deck, and there are 0 cards left in the hand.
