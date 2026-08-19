@@ -55,12 +55,18 @@ public class FivesFrame extends JFrame {
     private GameEngine.TurnResult pending;
 
     private final CardView[] fieldViews = new CardView[Field.MAX_SIZE];
+    /** The hand row is laid out by hand, so it can fan when it gets crowded. */
+    private static final int HAND_ROW_SLOTS = 8;
+    private static final int HAND_ROW_WIDTH = HAND_ROW_SLOTS * (CardView.WIDTH + 8) + 16;
+    /** Never overlap so far that a card is hard to click. */
+    private static final int MIN_CARD_STEP = 22;
+
     private final List<CardView> handViews = new ArrayList<>();
-    private final JPanel handPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 4));
+    private final JPanel handPanel = new JPanel((java.awt.LayoutManager) null);
     private final CardView playedView = new CardView();
 
     private final JLabel statusLabel = new JLabel();
-    private final JButton discardButton = new JButton("View discard");
+    private final JButton wonButton = new JButton("View won pile");
     private final JLabel promptLabel = new JLabel();
     private final JButton higherButton = new JButton("Higher");
     private final JButton lowerButton = new JButton("Lower");
@@ -98,9 +104,9 @@ public class FivesFrame extends JFrame {
         newItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcut));
         newItem.addActionListener(e -> confirmNewGame());
 
-        JMenuItem discardItem = new JMenuItem("View discard pile");
-        discardItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, shortcut));
-        discardItem.addActionListener(e -> showDiscard());
+        JMenuItem wonItem = new JMenuItem("View won pile");
+        wonItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, shortcut));
+        wonItem.addActionListener(e -> showWonPile());
 
         JMenuItem rulesItem = new JMenuItem("How to play");
         rulesItem.addActionListener(e -> showRules());
@@ -108,7 +114,7 @@ public class FivesFrame extends JFrame {
         quitItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcut));
         quitItem.addActionListener(e -> dispose());
         gameMenu.add(newItem);
-        gameMenu.add(discardItem);
+        gameMenu.add(wonItem);
         gameMenu.add(rulesItem);
         gameMenu.addSeparator();
         gameMenu.add(quitItem);
@@ -128,8 +134,8 @@ public class FivesFrame extends JFrame {
         statusRow.setOpaque(false);
         statusRow.setAlignmentX(Component.CENTER_ALIGNMENT);
         statusRow.add(statusLabel);
-        discardButton.addActionListener(e -> showDiscard());
-        statusRow.add(discardButton);
+        wonButton.addActionListener(e -> showWonPile());
+        statusRow.add(wonButton);
         table.add(statusRow);
         table.add(Box.createVerticalStrut(10));
 
@@ -164,9 +170,8 @@ public class FivesFrame extends JFrame {
         table.add(sectionLabel("YOUR HAND"));
         handPanel.setOpaque(false);
         handPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        // Reserve a full row so the window does not resize as the hand shrinks.
-        Dimension handSize = new Dimension(
-                GameEngine.START_HAND * (CardView.WIDTH + 8) + 16, CardView.HEIGHT + 12);
+        // Reserve a full row so the window never resizes as the hand grows or shrinks.
+        Dimension handSize = new Dimension(HAND_ROW_WIDTH, CardView.HEIGHT + 12);
         handPanel.setPreferredSize(handSize);
         handPanel.setMinimumSize(handSize);
         handPanel.setMaximumSize(handSize);
@@ -250,7 +255,7 @@ public class FivesFrame extends JFrame {
         this.selectedHandIndex = -1;
         this.chosenDirection = null;
         log.setText("");
-        append("New game. Clear the deck and your hand to win.");
+        append("New game. Win every card into your won pile; don't run out of hand.");
         startTurn();
     }
 
@@ -260,10 +265,6 @@ public class FivesFrame extends JFrame {
         this.chosenDirection = null;
         playedView.showEmpty();
 
-        String message = engine.beginTurn();
-        if (message != null) {
-            append(message);
-        }
         if (engine.getStatus() != GameEngine.Status.PLAYING) {
             this.phase = Phase.OVER;
             refresh();
@@ -351,8 +352,8 @@ public class FivesFrame extends JFrame {
     private void announceEnd() {
         boolean won = engine.getStatus() == GameEngine.Status.WON;
         String message = won
-                ? "You cleared the deck and your hand. You win!"
-                : "Your life pile is empty. You lose.";
+                ? "You cleared the deck and discard pile. You win!"
+                : "Your hand is empty. You lose.";
         int choice = JOptionPane.showConfirmDialog(this, message + "\n\nPlay again?",
                 won ? "You win" : "You lose", JOptionPane.YES_NO_OPTION,
                 won ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
@@ -362,23 +363,22 @@ public class FivesFrame extends JFrame {
     }
 
     /**
-     * Lays the discard pile out face up, sorted by rank. In the physical game
-     * you could always flick back through the pile, so this is bookkeeping the
-     * player is entitled to rather than an advantage.
+     * Lays the won pile out face up, sorted by rank. The rules let you read this
+     * pile to inform a guess; the discard pile is face down and has no viewer.
      */
-    private void showDiscard() {
-        List<Card> discarded = engine.getDiscardSorted();
+    private void showWonPile() {
+        List<Card> discarded = engine.getWonSorted();
         JPanel grid = new JPanel(new java.awt.GridLayout(0, 9, 6, 6));
         grid.setBackground(FELT);
         grid.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         if (discarded.isEmpty()) {
-            JLabel empty = new JLabel("Nothing has been discarded yet.");
+            JLabel empty = new JLabel("You have not won any cards yet.");
             empty.setForeground(TEXT);
             JPanel wrapper = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 30));
             wrapper.setBackground(FELT);
             wrapper.add(empty);
-            JOptionPane.showMessageDialog(this, wrapper, "Discard pile",
+            JOptionPane.showMessageDialog(this, wrapper, "Won pile",
                     JOptionPane.PLAIN_MESSAGE);
             return;
         }
@@ -395,7 +395,7 @@ public class FivesFrame extends JFrame {
                 Math.min(9, discarded.size()) * (CardView.WIDTH + 6) + 40,
                 Math.min(4, (discarded.size() + 8) / 9) * (CardView.HEIGHT + 6) + 40));
         JOptionPane.showMessageDialog(this, pane,
-                "Discard pile - " + discarded.size() + " card"
+                "Won pile - " + discarded.size() + " card"
                         + (discarded.size() == 1 ? "" : "s"),
                 JOptionPane.PLAIN_MESSAGE);
     }
@@ -405,16 +405,17 @@ public class FivesFrame extends JFrame {
                 "Play a card from your hand, then guess how many of the five field\n"
               + "cards are higher (or lower) than it. Cards of equal rank count as\n"
               + "neither.\n\n"
-              + "Guess exactly right and those cards are cleared, and "
-              + GameEngine.MILL_PER_CORRECT_GUESS + " more card\n"
-              + "is milled off the top of the deck.\n"
-              + "Guess wrong and the card you played is discarded, and a card moves\n"
-              + "from your life pile into your hand.\n\n"
-              + "Clear the whole field with a single guess and one further card is\n"
-              + "milled on top of that.\n\n"
-              + "Your life pile never grows back, so all five have to last.\n\n"
-              + "The field is hidden again at the end of every turn.\n\n"
-              + "Win by emptying the deck and your hand. Lose if your life pile runs out.",
+              + "Guess exactly right and the matching cards join your won pile along\n"
+              + "with the card you played, and you draw " + GameEngine.DRAW_ON_CORRECT + " cards.\n"
+              + "Guess wrong and the card you played is discarded face down.\n\n"
+              + "Either way the rest of the field is discarded and five fresh cards\n"
+              + "are dealt face down, so every turn faces five unknowns.\n\n"
+              + "When the deck runs out the discard pile is shuffled back into it, so\n"
+              + "the only way a card leaves for good is by being won.\n\n"
+              + "Your won pile stays face up and you may read it any time to work out\n"
+              + "what is left. The discard pile is face down and stays that way.\n\n"
+              + "Win by clearing the deck and discard pile both to zero. Lose if your\n"
+              + "hand runs out.",
                 "How to play", JOptionPane.INFORMATION_MESSAGE);
     }
 
@@ -423,9 +424,14 @@ public class FivesFrame extends JFrame {
     // ------------------------------------------------------------------
 
     private void refresh() {
+        // The discard recycles into the deck, so the two are one pool and their
+        // sum is the number that has to reach zero.
+        int left = engine.getDeckCount() + engine.getDiscardCount();
         statusLabel.setText(String.format(
-                "Life  %d / %d          Deck  %d          Discard  %d",
-                engine.getLifeCount(), GameEngine.START_LIFE,
+                "Hand  %d          Left to clear  %d          Won  %d",
+                engine.getHand().size(), left, engine.getWonCount()));
+        statusLabel.setToolTipText(String.format(
+                "%d in the deck, %d in the discard pile (which reshuffles when the deck runs out)",
                 engine.getDeckCount(), engine.getDiscardCount()));
 
         renderField();
@@ -487,13 +493,29 @@ public class FivesFrame extends JFrame {
             handViews.add(view);
             handPanel.add(view);
         }
+        // A correct guess nets a card, so the hand can outgrow the row. Once it
+        // does, fan the cards so they overlap rather than spilling out of view.
+        int count = hand.size();
+        int width = handPanel.getWidth() > 0 ? handPanel.getWidth() : HAND_ROW_WIDTH;
+        int step = CardView.WIDTH + 8;
+        if (count > 1) {
+            int fitted = (width - CardView.WIDTH - 16) / (count - 1);
+            step = Math.max(MIN_CARD_STEP, Math.min(step, fitted));
+        }
+        int spread = CardView.WIDTH + (count - 1) * step;
+        int x = Math.max(8, (width - spread) / 2);
+
         for (int i = 0; i < handViews.size(); i++) {
             CardView view = handViews.get(i);
             view.resetMarks();
-            if (i < hand.size()) {
+            if (i < count) {
                 view.showCard(hand.get(i));
                 view.setSelected(i == selectedHandIndex && pending == null);
                 view.setVisible(true);
+                view.setBounds(x + i * step, 4, CardView.WIDTH, CardView.HEIGHT);
+                // Later cards sit on top, so the fan reads left to right and a
+                // click in an overlap lands on the card you can actually see.
+                handPanel.setComponentZOrder(view, count - 1 - i);
                 view.setCursor(java.awt.Cursor.getPredefinedCursor(
                         phase == Phase.REVEAL || phase == Phase.OVER
                                 ? java.awt.Cursor.DEFAULT_CURSOR

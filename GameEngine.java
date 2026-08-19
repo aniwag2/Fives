@@ -1,25 +1,32 @@
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * All of the rules of Fives, with no user interface attached.
  *
- * The engine is driven one turn at a time: call {@link #beginTurn()} to handle
- * the empty-hand draw and the win check, then {@link #takeTurn} to play a card
- * and resolve a guess. Nothing here prints or reads anything, so the same rules
- * back the GUI and any other front end.
+ * Play a card under the field and guess how many of the five face-down cards
+ * beat it. Guess right and those cards join your won pile and you draw two;
+ * guess wrong and the whole field is discarded. Either way the field is swept
+ * and dealt fresh, so every turn faces five unknowns.
+ *
+ * The discard pile is shuffled back in whenever the deck runs out, so the only
+ * way a card leaves circulation for good is by being won. Winning means getting
+ * every last card into your won pile and hand; losing means running out of hand.
+ *
+ * The engine prints and reads nothing, so the same rules back the GUI and any
+ * other front end.
  */
 public class GameEngine {
 
-    public static final int START_LIFE = 5;
     public static final int START_HAND = 5;
     /**
-     * Cards burned off the deck for a correct guess, regardless of how many were
-     * cleared. This is the main difficulty dial: milling is how the deck empties,
-     * and emptying the deck is how you win, so a bigger number is an easier game.
+     * Cards drawn for a correct guess. This is the difficulty dial: the deck
+     * empties as you play, and emptying it is how you win, so a bigger number
+     * is both a faster game and a more forgiving one.
      */
-    public static final int MILL_PER_CORRECT_GUESS = 2;
+    public static final int DRAW_ON_CORRECT = 2;
 
     public enum Status { PLAYING, WON, LOST }
 
@@ -30,17 +37,20 @@ public class GameEngine {
         public final int guess;
         public final int actual;
         public final boolean correct;
-        /** The whole field as it looked the moment it was flipped, before any removals. */
+        /** The whole field as it looked the moment it was flipped. */
         public final List<Card> revealed;
-        /** The subset of {@link #revealed} that the correct guess cleared away. */
+        /** The subset of {@link #revealed} that a correct guess won. */
         public final List<Card> cleared;
-        public final int milled;
-        public final Card lifeLost;
+        /** Cards swept off the field into the face-down discard pile. */
+        public final List<Card> discarded;
+        public final int drawn;
+        /** True if the discard pile was shuffled back into the deck this turn. */
+        public final boolean reshuffled;
         public final String log;
 
         TurnResult(Card played, boolean higher, int guess, int actual, boolean correct,
-                   List<Card> revealed, List<Card> cleared, int milled,
-                   Card lifeLost, String log) {
+                   List<Card> revealed, List<Card> cleared, List<Card> discarded,
+                   int drawn, boolean reshuffled, String log) {
             this.played = played;
             this.higher = higher;
             this.guess = guess;
@@ -48,23 +58,21 @@ public class GameEngine {
             this.correct = correct;
             this.revealed = Collections.unmodifiableList(revealed);
             this.cleared = Collections.unmodifiableList(cleared);
-            this.milled = milled;
-            this.lifeLost = lifeLost;
+            this.discarded = Collections.unmodifiableList(discarded);
+            this.drawn = drawn;
+            this.reshuffled = reshuffled;
             this.log = log;
         }
     }
 
     private final Deck deck = new Deck();
-    private final List<Card> life = new ArrayList<>();
     private final List<Card> hand = new ArrayList<>();
+    private final List<Card> won = new ArrayList<>();
     private final Field field = new Field();
     private Status status = Status.PLAYING;
 
     public GameEngine() {
         this.deck.shuffle();
-        for (int i = 0; i < START_LIFE; i++) {
-            this.life.add(this.deck.draw());
-        }
         this.field.refill(this.deck);
         for (int i = 0; i < START_HAND; i++) {
             this.hand.add(this.deck.draw());
@@ -87,48 +95,36 @@ public class GameEngine {
         return this.field;
     }
 
-    public int getLifeCount() {
-        return this.life.size();
-    }
-
     public int getDeckCount() {
         return this.deck.size();
+    }
+
+    public int getWonCount() {
+        return this.won.size();
     }
 
     public int getDiscardCount() {
         return this.deck.discardSize();
     }
 
-    /** The discard pile, sorted by rank, for the player to review. */
-    public List<Card> getDiscardSorted() {
-        return this.deck.getDiscardSorted();
-    }
-
-    // ------------------------------------------------------------------
-    // Turn flow
-    // ------------------------------------------------------------------
-
     /**
-     * Prepares the next turn: draws a card if the hand is empty, and declares a
-     * win if the deck is empty too. Returns a message, or null if nothing
-     * noteworthy happened.
+     * The won pile sorted by rank, for the player to review. The discard pile is
+     * face down and deliberately has no equivalent - what you buried is meant to
+     * be forgotten.
      */
-    public String beginTurn() {
-        if (this.status != Status.PLAYING || !this.hand.isEmpty()) {
-            return null;
-        }
-        Card drawn = this.deck.draw();
-        if (drawn == null) {
-            this.status = Status.WON;
-            return "Deck and hand are both empty. You win!";
-        }
-        this.hand.add(drawn);
-        return "Hand was empty - drew " + drawn + " from the deck.";
+    public List<Card> getWonSorted() {
+        List<Card> sorted = new ArrayList<>(this.won);
+        sorted.sort(Comparator.comparingInt(Card::getRank).thenComparing(Card::getSuit));
+        return sorted;
     }
 
+    // ------------------------------------------------------------------
+    // Turns
+    // ------------------------------------------------------------------
+
     /**
-     * Plays the card at {@code handIndex}, resolves the guess, and advances the
-     * game. The returned result carries the revealed field for display.
+     * Plays the card at {@code handIndex}, resolves the guess, sweeps and deals
+     * a fresh field, then settles the game if the deck or the hand has run out.
      */
     public TurnResult takeTurn(int handIndex, boolean higher, int guess) {
         if (this.status != Status.PLAYING) {
@@ -138,67 +134,70 @@ public class GameEngine {
         StringBuilder log = new StringBuilder();
         log.append("Played ").append(played).append(" under the field.\n");
 
-        // An empty field can only happen once the deck has run dry, so there is
-        // nothing to guess against - the card is simply spent.
-        if (this.field.isEmpty()) {
-            this.deck.discard(played);
-            log.append("The field is empty - ").append(played).append(" goes to the discard pile.");
-            return new TurnResult(played, higher, guess, 0, true,
-                    new ArrayList<>(), new ArrayList<>(), 0, null, log.toString());
-        }
-
         this.field.flipAll();
         List<Card> revealed = this.field.allCards();
 
         int actual = this.field.countMatching(played, higher);
         boolean correct = actual == guess;
         List<Card> cleared = new ArrayList<>();
-        int milled = 0;
-        Card lifeLost = null;
+        int drawn = 0;
 
         if (correct) {
             cleared = this.field.removeMatching(played, higher);
-            this.deck.discardAll(cleared);
-            this.deck.discard(played);
+            this.won.addAll(cleared);
+            this.won.add(played);
             log.append("Correct - ").append(describe(actual, higher))
-               .append(". Cleared ").append(cleared).append(".\n");
-
-            milled = this.deck.mill(MILL_PER_CORRECT_GUESS);
-            if (milled > 0) {
-                log.append("Milled ").append(milled).append(" card(s) from the deck.\n");
-            }
-
-            // Sweeping the field - clearing every card with one guess - is the
-            // hardest play available, so it burns an extra card off the deck.
-            if (this.field.isEmpty()) {
-                int extra = this.deck.mill(1);
-                milled += extra;
-                log.append(extra > 0
-                        ? "Swept the field - milled an extra card.\n"
-                        : "Swept the field, but the deck is empty.\n");
-            }
-
-            this.field.refill(this.deck);
+               .append(". Won ").append(cleared).append(" and ").append(played).append(".\n");
         } else {
             this.deck.discard(played);
             log.append("Wrong - there ").append(wasWere(actual)).append(" actually ")
                .append(describe(actual, higher)).append(".\n");
-            lifeLost = this.life.remove(this.life.size() - 1);
-            this.hand.add(lifeLost);
-            log.append("Took ").append(lifeLost).append(" from the life pile into your hand. (")
-               .append(getLifeCount()).append(" left)\n");
         }
 
-        // Survivors go back face down, so every turn starts with a fully hidden field.
-        this.field.hideAll();
+        // Whatever is left on the field is discarded face down, either way.
+        List<Card> discarded = this.field.clear();
+        this.deck.discardAll(discarded);
+        if (!discarded.isEmpty()) {
+            log.append("Discarded ").append(discarded.size()).append(" card")
+               .append(discarded.size() == 1 ? "" : "s").append(" face down.\n");
+        }
 
-        if (this.life.isEmpty()) {
+        int reshufflesBefore = this.deck.getReshuffleCount();
+
+        if (correct) {
+            for (int i = 0; i < DRAW_ON_CORRECT; i++) {
+                Card card = this.deck.draw();
+                if (card == null) {
+                    break;
+                }
+                this.hand.add(card);
+                drawn++;
+            }
+            if (drawn > 0) {
+                log.append("Drew ").append(drawn).append(" card")
+                   .append(drawn == 1 ? "" : "s").append(".\n");
+            }
+        }
+
+        this.field.refill(this.deck);
+
+        boolean reshuffled = this.deck.getReshuffleCount() > reshufflesBefore;
+        if (reshuffled) {
+            log.append("The deck ran out - the discard pile was shuffled back in.\n");
+        }
+
+        // Winning means deck and discard are both gone, which can only happen by
+        // funnelling every card into the won pile and your hand.
+        if (this.deck.isExhausted()) {
+            this.status = Status.WON;
+            log.append("Deck and discard are both empty. You win!");
+        } else if (this.hand.isEmpty()) {
             this.status = Status.LOST;
-            log.append("Your life pile is empty. You lose.");
+            log.append("Your hand is empty. You lose.");
         }
 
         return new TurnResult(played, higher, guess, actual, correct,
-                revealed, cleared, milled, lifeLost, log.toString().trim());
+                revealed, cleared, discarded, drawn, reshuffled, log.toString().trim());
     }
 
     public static String direction(boolean higher) {

@@ -1,6 +1,5 @@
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -11,6 +10,7 @@ public class Deck {
 
     private final List<Card> cards;
     private final List<Card> discard;
+    private int reshuffles;
 
     public Deck() {
         this.cards = new ArrayList<>();
@@ -44,42 +44,38 @@ public class Deck {
         return this.discard.size();
     }
 
-    /** The discard pile in the order cards were thrown, oldest first. */
-    public List<Card> getDiscard() {
-        return Collections.unmodifiableList(this.discard);
-    }
-
-    /** The discard pile sorted by rank then suit, for scanning what is gone. */
-    public List<Card> getDiscardSorted() {
-        List<Card> sorted = new ArrayList<>(this.discard);
-        sorted.sort(Comparator.comparingInt(Card::getRank).thenComparing(Card::getSuit));
-        return sorted;
-    }
-
-    /** Removes and returns the top card, or null if the deck is exhausted. */
+    /**
+     * Removes and returns the top card. If the deck has run out, the discard
+     * pile is shuffled back in first; only when both are empty does this return
+     * null. Cards therefore only leave circulation by being won.
+     */
     public Card draw() {
+        replenish();
         if (this.cards.isEmpty()) {
             return null;
         }
         return this.cards.remove(this.cards.size() - 1);
     }
 
-    /**
-     * Moves up to {@code count} cards from the top of the deck straight to the
-     * discard pile. Returns how many were actually milled, which can be fewer
-     * than requested if the deck runs dry.
-     */
-    public int mill(int count) {
-        int milled = 0;
-        for (int i = 0; i < count; i++) {
-            Card card = draw();
-            if (card == null) {
-                break;
-            }
-            this.discard.add(card);
-            milled++;
+    /** Turns the discard pile back into the deck once the deck is spent. */
+    private void replenish() {
+        if (!this.cards.isEmpty() || this.discard.isEmpty()) {
+            return;
         }
-        return milled;
+        this.cards.addAll(this.discard);
+        this.discard.clear();
+        Collections.shuffle(this.cards);
+        this.reshuffles++;
+    }
+
+    /** How many times the discard pile has been recycled this game. */
+    public int getReshuffleCount() {
+        return this.reshuffles;
+    }
+
+    /** True once neither the deck nor the discard pile has a card left. */
+    public boolean isExhausted() {
+        return this.cards.isEmpty() && this.discard.isEmpty();
     }
 
     public void discard(Card card) {

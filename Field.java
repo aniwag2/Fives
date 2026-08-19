@@ -57,14 +57,11 @@ public class Field {
         }
     }
 
-    /**
-     * Turns every surviving card back face down at the end of a turn, so the
-     * player never gets a free look at a field they have already seen.
-     */
-    public void hideAll() {
-        for (Slot slot : this.slots) {
-            slot.faceUp = false;
-        }
+    /** Takes everything still on the field off it, and returns those cards. */
+    public List<Card> clear() {
+        List<Card> remaining = allCards();
+        this.slots.clear();
+        return remaining;
     }
 
     /** Reveals every card. */
